@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const KEY = 'conectabarrio-mvp-v1';
-  const VIEWS = ['inicio','red','reservar','pase','cobertura','panel'];
+  const VIEWS = ['inicio','red','reservar','pase','cobertura','panel','mi'];
   const TASKS = ['Estudiar','Trabajar','Hacer gestiones'];
   const SLOTS = ['9:00 a. m.','12:00 p. m.','4:00 p. m.'];
   const SLOT_STARTS = [9*60,12*60,16*60];
@@ -26,6 +26,7 @@
   let state = {bookings:[],requests:[]};
   let persistent = true;
   let lastTicket = null;
+  let selectedJourney = null;
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
     if (raw && Array.isArray(raw.bookings) && Array.isArray(raw.requests)) state = raw;
@@ -82,12 +83,13 @@
       if(active)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');
     });
     if(view==='panel')renderPanel();
+    if(view==='mi')renderJourney();
     if(view==='pase')renderTicket();
     if(view==='reservar')renderSlots();
     if(view==='red')renderNetworkLab();
     document.body.dataset.view=view;
     closeMenu();
-    document.title = ({inicio:'Red comunitaria',red:'Explorador de red',reservar:'Reserva preliminar',pase:'Mi pase',cobertura:'Solicitar cobertura',panel:'Panel de registros'}[view])+' · ConectaBarrio';
+    document.title = ({inicio:'Red comunitaria',red:'Explorador de red',reservar:'Reserva preliminar',pase:'Mi pase',cobertura:'Solicitar cobertura',panel:'Panel de registros',mi:'Mi ConectaBarrio'}[view])+' · ConectaBarrio';
     if(push){
       const u=new URL(location.href);u.searchParams.set('vista',view);u.hash='';
       if(view==='pase')u.searchParams.set('pase',lastTicket);else u.searchParams.delete('pase');
@@ -101,7 +103,7 @@
     const selected=$('input[name="slot"]:checked')?.value;
     const duration=Number($('#booking-duration').value);
     $('#slot-options').innerHTML = SLOTS.map((slot,i)=>{
-      const used=state.bookings.filter(x=>x.date===date && x.slot===slot && x.status==='Activo').length;
+      const used=state.bookings.filter(x=>x.date===date && x.slot===slot && x.status!=='Cancelado').length;
       const left=Math.max(0,CAPACITY-used);
       const end=clockLabel(SLOT_STARTS[i]+duration);
       return `<label class="slot-choice"><input id="booking-slot-${i}" type="radio" name="slot" value="${slot}" aria-describedby="booking-slot-hint" required ${left===0?'disabled':''} ${selected===slot&&left>0?'checked':''}><span>${slot}<small><span class="slot-end">Hasta ${end}</span>${left===0?'Completo en esta demo':left+' cupos de ejemplo'}</small></span></label>`;
@@ -224,20 +226,20 @@
     if(items.length){displayErrors(form.querySelector('.form-error'),items);return false;}
     return true;
   }
-  function renderTicket() {
-    const b=state.bookings.find(x=>x.code===lastTicket);
-    if(!b){$('#ticket-holder').innerHTML='';return;}
-    const active=b.status==='Activo';
-    $('.ticket-heading').classList.toggle('is-cancelled',!active);
-    $('#ticket-state-label').textContent=active?'Paso 2 de 2 · Pase generado':'Pase cancelado';
-    $('#ticket-state-icon').setAttribute('href',active?'#i-check':'#i-close');
-    $('#ticket-title').textContent=active?'Tu pase está listo.':'Este pase está cancelado.';
-    $('#ticket-description').textContent=active?'Revisa los detalles. Puedes imprimir o cancelar el pase.':'El turno quedó liberado. Puedes seleccionar otro.';
-    $('#ticket-holder').innerHTML = `<article class="ticket"><div class="ticket-head"><strong>ConectaBarrio</strong><span>${b.status==='Activo'?'PASE PRELIMINAR':'PASE CANCELADO'}</span></div><div class="ticket-body"><p>Hola, ${esc(b.alias)}. Este es tu código:</p><div class="ticket-code">${esc(b.code)}</div><div class="ticket-detail"><div><span>ACTIVIDAD</span><strong>${esc(b.task)}</strong></div><div><span>FECHA</span><strong>${esc(dateLabel(b.date))}</strong></div><div><span>HORARIO</span><strong>${esc(b.slot)} · ${esc(b.duration||20)} min</strong></div><div><span>PUNTO PROPUESTO</span><strong>Camino Nuevo, Yabucoa</strong></div></div></div><div class="ticket-bottom"><p>Este pase es preliminar: todavía no confirma servicio de Internet ni una ubicación habilitada.</p>${b.status==='Activo'?'<button id="cancel-ticket" class="danger-link" type="button">Cancelar pase</button>':'<span class="cancelled-tag">Pase cancelado</span>'}</div></article>`;
-  }
+  function renderTicket(){
+  const b=state.bookings.find(x=>x.code===lastTicket);
+  if(!b){$('#ticket-holder').innerHTML='';return;}
+  const active=b.status==='Activo',cancelled=b.status==='Cancelado';
+  $('.ticket-heading').classList.toggle('is-cancelled',cancelled);
+  $('#ticket-state-label').textContent=active?'Paso 2 de 2 · Pase generado':b.status+' · Demostración';
+  $('#ticket-state-icon').setAttribute('href',cancelled?'#i-close':'#i-check');
+  $('#ticket-title').textContent=active?'Tu pase está listo.':cancelled?'Este pase está cancelado.':b.status==='En sesión'?'Sesión de prueba en curso.':'Sesión de prueba finalizada.';
+  $('#ticket-description').textContent=active?'Revisa los detalles o continúa en Mi ConectaBarrio.':cancelled?'El turno quedó liberado. Puedes seleccionar otro.':'Consulta el seguimiento y la evaluación en Mi ConectaBarrio.';
+  $('#ticket-holder').innerHTML=`<article class="ticket"><div class="ticket-head"><strong>ConectaBarrio</strong><span>${esc(b.status)} · DEMO</span></div><div class="ticket-body"><p>Hola, ${esc(b.alias)}. Este es tu código:</p><div class="ticket-code">${esc(b.code)}</div><div class="ticket-detail"><div><span>ACTIVIDAD</span><strong>${esc(b.task)}</strong></div><div><span>FECHA</span><strong>${esc(dateLabel(b.date))}</strong></div><div><span>HORARIO</span><strong>${esc(b.slot)} · ${esc(b.duration||20)} min</strong></div><div><span>PUNTO PROPUESTO</span><strong>Camino Nuevo, Yabucoa</strong></div></div></div><div class="ticket-bottom"><p>Este pase es preliminar: no confirma servicio de Internet ni una ubicación habilitada.</p>${active?'<button id="cancel-ticket" class="danger-link" type="button">Cancelar pase</button>':''}</div></article>`;
+}
   function renderPanel() {
     $('#stat-bookings').textContent=state.bookings.length;
-    $('#stat-active').textContent=state.bookings.filter(x=>x.status==='Activo').length;
+    $('#stat-active').textContent=state.bookings.filter(x=>['Activo','En sesión'].includes(x.status)).length;
     $('#stat-requests').textContent=state.requests.length;
     $('#activity-bars').innerHTML=TASKS.map(task=>{
       const n=state.bookings.filter(x=>x.task===task).length;
@@ -264,6 +266,7 @@
     $('#view-panel .table-scroll').hidden=records.length===0;
     $('#export-data').disabled=records.length===0;
     $('#reset-data').disabled=records.length===0;
+    renderJourneyAdmin();
   }
   document.addEventListener('click',event=>{
     const ticket=event.target.closest('[data-ticket]');
@@ -277,11 +280,13 @@
       $('#summary-task').textContent=task.dataset.task;
       show('reservar');return;
     }
+    const direct=event.target.closest('[data-journey-code],[data-current-ticket]');
+    if(direct){selectedJourney=direct.dataset.journeyCode||lastTicket;}
     const go=event.target.closest('[data-go]');
     if(go){event.preventDefault();show(go.dataset.go);if(go.dataset.section)goToSection(go.dataset.section);return;}
     if(event.target.closest('#cancel-ticket')){
       const booking=state.bookings.find(x=>x.code===lastTicket);
-      if(booking){booking.status='Cancelado';save();renderTicket();$('#ticket-holder').focus();}
+      if(booking&&booking.status==='Activo'){booking.status='Cancelado';save();renderTicket();$('#ticket-holder').focus();}
     }
   });
   $('#lab-sector').addEventListener('change',event=>{
@@ -308,7 +313,7 @@
     const alias=clean(data.get('alias'),32),task=data.get('task'),date=data.get('date'),slot=data.get('slot'),duration=Number(data.get('duration'));
     if(!alias){error('#booking-error','Escribe un nombre o alias para tu pase.','alias');return;}
     if(!TASKS.includes(task)||!SLOTS.includes(slot)||!DURATIONS.includes(duration)||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<today()){error('#booking-error','Revisa la actividad, la fecha, la duración y el turno.');return;}
-    const used=state.bookings.filter(x=>x.date===date&&x.slot===slot&&x.status==='Activo');
+    const used=state.bookings.filter(x=>x.date===date&&x.slot===slot&&x.status!=='Cancelado');
     if(used.length>=CAPACITY){renderSlots();error('#booking-error','Ese turno ya no tiene cupos disponibles. Elige otro.','slot');return;}
     if(used.some(x=>x.alias.toLocaleLowerCase()===alias.toLocaleLowerCase())){error('#booking-error','Ya tienes un pase con ese alias para ese turno.','alias');return;}
     const booking={code:code('CB'),alias,task,date,slot,duration,status:'Activo',created:new Date().toISOString(),origin:'ensayo'};
@@ -322,20 +327,20 @@
     if(!FREQUENCY_OPTIONS.includes(frequency)){error('#coverage-error','Indica con qué frecuencia necesitarías conectarte.','frequency');return;}
     if(!ACCESS_OPTIONS.includes(access)||!CENTER_OPTIONS.includes(center)){error('#coverage-error','Selecciona el tipo de acceso y si podrías visitar un punto comunitario.',!ACCESS_OPTIONS.includes(access)?'access':'center');return;}
     if(state.requests.some(x=>x.alias.toLocaleLowerCase()===alias.toLocaleLowerCase()&&x.community.toLocaleLowerCase()===community.toLocaleLowerCase())){error('#coverage-error','Ya existe una solicitud con ese alias para esta comunidad.','alias');return;}
-    const request={code:code('SC'),alias,community,task,current:clean(data.get('current')),frequency,access,center,budget:clean(data.get('budget')),created:new Date().toISOString(),origin:'ensayo'};
+    const request={code:code('SC'),alias,community,task,current:clean(data.get('current')),frequency,access,center,budget:clean(data.get('budget')),created:new Date().toISOString(),origin:'ensayo',stage:'recibida'};
     state.requests.push(request);save();form.reset();
     const notice=$('#coverage-success');
-    notice.innerHTML=`<div class="confirmation-title"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Interés registrado</div><p>Tu código es <code>${esc(request.code)}</code>. Se guardó en este navegador y no confirma cobertura ni instalación.</p><a href="?vista=panel" data-go="panel" class="text-link">Ver registro en el panel <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>`;
+    notice.innerHTML=`<div class="confirmation-title"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Interés registrado</div><p>Tu código es <code>${esc(request.code)}</code>. Se guardó en este navegador y no confirma cobertura ni instalación.</p><a href="?vista=mi" data-go="mi" data-journey-code="${esc(request.code)}" class="text-link">Consultar mi solicitud <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>`;
     notice.hidden=false;notice.focus({preventScroll:true});notice.scrollIntoView({behavior:'auto',block:'center'});
   });
   $('#print-ticket').addEventListener('click',()=>window.print());
   $('#reset-data').addEventListener('click',()=>{
     if(!window.confirm('¿Borrar todos los pases y solicitudes guardados en este navegador?'))return;
-    state={bookings:[],requests:[]};lastTicket=null;save();renderPanel();renderSlots();
+    state={bookings:[],requests:[]};lastTicket=null;selectedJourney=null;save();renderPanel();renderSlots();
   });
   $('#export-data').addEventListener('click',()=>{
-    const headers=['tipo','codigo','alias','actividad','fecha','turno','duracion_minutos','comunidad','situacion_actual','frecuencia_necesidad','acceso_preferido','posibilidad_visitar_centro','aportacion_exploratoria','estado','origen'];
-    const rows=[...state.bookings.map(x=>['pase',x.code,x.alias,x.task,x.date,x.slot,x.duration||20,'Camino Nuevo, Yabucoa','','','','','',x.status,'ensayo']),...state.requests.map(x=>['cobertura',x.code,x.alias,x.task,'','','',x.community,x.current,x.frequency||'',x.access||'',x.center||'',x.budget,'por evaluar','ensayo'])];
+    const headers=['tipo','codigo','alias','actividad','fecha','turno','duracion_minutos','comunidad','situacion_actual','frecuencia_necesidad','acceso_preferido','posibilidad_visitar_centro','aportacion_exploratoria','estado','origen','tarea_completada_demo','satisfaccion_demo','volveria_demo','soporte_demo'];
+    const rows=[...state.bookings.map(x=>['pase',x.code,x.alias,x.task,x.date,x.slot,x.duration||20,'Camino Nuevo, Yabucoa','','','','','',x.status,'ensayo',x.feedback?.outcome||'',x.feedback?.rating||'',x.feedback?.again||'','']),...state.requests.map(x=>['cobertura',x.code,x.alias,x.task,'','','',x.community,x.current,x.frequency||'',x.access||'',x.center||'',x.budget,x.stage||'recibida','ensayo','','','',x.support?.category||''])];
     const cell=(v)=>{let value=String(v??'');if(/^[=+\-@\t\r]/.test(value))value="'"+value;return '"'+value.replace(/"/g,'""')+'"';};
     const csv='\uFEFF'+[headers,...rows].map(row=>row.map(cell).join(',')).join('\r\n');
     const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');
@@ -359,8 +364,105 @@
   });
   window.addEventListener('storage',event=>{
     if(event.key!==KEY)return;
-    try{const next=JSON.parse(event.newValue||'null');state=next&&Array.isArray(next.bookings)&&Array.isArray(next.requests)?next:{bookings:[],requests:[]};renderSlots();renderPanel();}catch(_){}
+    try{const next=JSON.parse(event.newValue||'null');state=next&&Array.isArray(next.bookings)&&Array.isArray(next.requests)?next:{bookings:[],requests:[]};renderSlots();renderPanel();if(document.body.dataset.view==='mi')renderJourney();if(document.body.dataset.view==='pase')renderTicket();}catch(_){}
   });
+function journeyRecord(){return [...state.bookings,...state.requests].find(x=>x.code===selectedJourney);}
+function journeyStage(r){return r.stage||'recibida';}
+function residential(r){return ['Conexión al hogar','Ambas opciones'].includes(r.access);}
+function journeyTimeline(labels,current){return '<ol class="cb-timeline">'+labels.map((label,i)=>`<li class="${i<current?'done':i===current?'current':''}" ${i===current?'aria-current="step"':''}><span>${i<current?'✓':i+1}</span>${esc(label)}</li>`).join('')+'</ol>';}
+function journeyButton(action,label){return `<button type="button" class="button ${action==='reject'?'secondary':'primary'}" data-journey-action="${action}">${label}</button>`;}
+function renderJourney(){
+ const root=$('#journey-content'),r=journeyRecord();
+ if(!r){root.innerHTML='<div class="cb-card cb-empty"><h3>Consulta un registro para empezar.</h3><p>Utiliza el código y alias que aparecen en tu pase o solicitud.</p></div>';return;}
+ $('#journey-code').value=r.code;$('#journey-alias').value=r.alias;
+ const isBooking=state.bookings.includes(r);
+ let body='';
+ if(isBooking){
+  const cancelled=r.status==='Cancelado',completed=r.status==='Completado',inSession=r.status==='En sesión';
+  body=`<h2>Tu reserva comunitaria</h2><p>${esc(dateLabel(r.date))} · ${esc(r.slot)} · ${esc(r.duration||20)} min · ${esc(r.task)}</p><p class="cb-status">Estado: ${esc(r.status)}</p>`;
+  if(cancelled)body+='<p>Esta reserva se canceló. Puedes crear otra.</p>';
+  else {
+   body+=journeyTimeline(['Reserva y pase','Llegada registrada','Sesión finalizada','Evaluación'],r.feedback?4:completed?3:inSession?2:1);
+   if(r.status==='Activo')body+='<p>Ensaya la llegada al centro. No se comprueba la fecha ni se proporciona acceso real a Internet.</p>'+journeyButton('checkin','Simular llegada');
+   if(inSession)body+='<p>La sesión de demostración está en curso. Puedes ensayar su finalización sin esperar el tiempo del turno.</p>'+journeyButton('finish','Finalizar sesión de prueba');
+   if(completed){
+    if(r.feedback)body+=`<h3>Evaluación registrada</h3><p>Tarea: ${esc(r.feedback.outcome)} · Satisfacción: ${esc(r.feedback.rating)}/5 · Volvería: ${esc(r.feedback.again)}.</p>`;
+    else body+=`<form id="journey-feedback" class="cb-feedback"><h3>Evalúa la experiencia simulada</h3><p>Responde sobre el escenario de prueba, no sobre una conexión real.</p><div class="field-group"><label for="cb-outcome">¿Pudiste completar la tarea del escenario?</label><select id="cb-outcome" name="outcome" required><option value="">Selecciona</option><option>Sí</option><option>Parcialmente</option><option>No</option></select></div><div class="field-group"><label for="cb-rating">¿Qué tan útil resultó la experiencia?</label><select id="cb-rating" name="rating" required><option value="">Selecciona</option><option value="1">1 · Nada útil</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5 · Muy útil</option></select></div><div class="field-group"><label for="cb-again">¿Volverías a utilizar esta modalidad?</label><select id="cb-again" name="again" required><option value="">Selecciona</option><option>Sí</option><option>No</option><option>Depende</option></select></div><button type="submit" class="button primary">Guardar evaluación de prueba</button></form>`;
+   }
+  }
+ }else{
+  const s=journeyStage(r);
+  body=`<h2>Tu solicitud de cobertura</h2><p>${esc(r.community)} · ${esc(r.access||'Por definir')} · ${esc(r.task)}</p>`;
+  if(!residential(r)){body+='<p class="cb-status">Interés comunitario registrado</p><p>La ubicación del centro aún no está confirmada. Puedes probar una reserva sin compromiso.</p><a class="button primary" href="?vista=reservar" data-go="reservar">Explorar una reserva</a>';}
+  else {
+   const stages=['recibida','evaluacion','visita','propuesta','aceptada','instalacion','activada'];
+   const labels=['Solicitud recibida','Evaluación preliminar','Visita técnica','Propuesta','Decisión del cliente','Instalación','Activación y soporte'];
+   const labelsByStage={recibida:'Recibida',evaluacion:'En evaluación preliminar',visita:'Visita técnica simulada',propuesta:'Propuesta de ejemplo disponible',aceptada:'Propuesta aceptada en la demo',instalacion:'Instalación simulada',activada:'Activación simulada',rechazada:'Propuesta rechazada',no_viable:'Escenario no viable'};
+   body+=`<p class="cb-status">Estado: ${esc(labelsByStage[s]||s)}</p>`;
+   if(['rechazada','no_viable'].includes(s)){body+='<p>El recorrido residencial se cerró en esta demostración. Puedes explorar el centro comunitario como alternativa.</p><a href="?vista=reservar" data-go="reservar" class="button secondary">Explorar centro comunitario</a>';}
+   else {
+    body+=journeyTimeline(labels,Math.max(0,stages.indexOf(s)));
+    const notes={recibida:'El operador revisaría la ubicación y necesidad antes de evaluar el enlace.',evaluacion:'Se revisarían obstáculos, distancia, permisos y conexión principal.',visita:'Se comprobarían en el lugar las condiciones del trayecto. No se ha coordinado una visita real.',propuesta:'Ejemplo sin importe vinculante: instalación y cuota mensual por determinar tras mediciones, cotización y permisos. Ensaya una decisión sin contratar ni pagar.',aceptada:'El operador podría programar una instalación si se cumplieran las condiciones técnicas y económicas.',instalacion:'Se simula la instalación de equipos y la comprobación del enlace.',activada:'La activación es ficticia: no hay conexión física. Puedes ensayar una solicitud de soporte.'};
+    body+=`<p>${esc(notes[s]||'')}</p>`;
+    if(s==='propuesta')body+=`<div class="cb-actions">${journeyButton('accept','Aceptar propuesta de ejemplo')}${journeyButton('reject','Rechazar propuesta')}</div>`;
+    if(s==='activada'){
+     if(r.support)body+=`<p class="cb-status">Soporte de prueba registrado: ${esc(r.support.category)}.</p>`;
+     else body+='<form id="journey-support"><div class="field-group"><label for="cb-support">Motivo del soporte de prueba</label><select id="cb-support" name="category" required><option value="">Selecciona</option><option>Conexión intermitente</option><option>Baja velocidad</option><option>Consulta del servicio</option></select></div><button class="button primary" type="submit">Registrar solicitud de soporte</button></form>';
+    }
+   }
+  }
+ }
+ root.innerHTML=`<article class="cb-card cb-result"><span class="eyebrow">Registro ${esc(r.code)} · Demo</span><p>Hola, ${esc(r.alias)}.</p>${body}</article>`;
+}
+function renderJourneyAdmin(){
+ const el=$('#journey-admin');if(!el)return;
+ const requests=state.requests.filter(residential);
+ const actions={recibida:['evaluacion','Iniciar evaluación'],evaluacion:['visita','Simular visita'],visita:['propuesta','Preparar propuesta de ejemplo'],aceptada:['instalacion','Simular instalación'],instalacion:['activada','Simular activación']};
+ el.innerHTML=requests.length?requests.map(r=>{
+  const s=journeyStage(r),action=actions[s];
+  return `<article class="cb-admin-row"><div><strong>${esc(r.code)} · ${esc(r.community)}</strong><p>Etapa: ${esc(s.replaceAll('_',' '))}${r.support?' · Soporte: '+esc(r.support.category):''}</p></div><div class="cb-actions">${action?`<button class="button secondary" type="button" data-admin-code="${esc(r.code)}" data-admin-stage="${action[0]}">${action[1]}</button>`:''}${['evaluacion','visita'].includes(s)?`<button type="button" class="button secondary" data-admin-code="${esc(r.code)}" data-admin-stage="no_viable">Simular no viable</button>`:''}${s==='propuesta'?'<span>Esperando decisión del cliente</span>':''}<button class="text-link" type="button" data-journey-code="${esc(r.code)}" data-go="mi">Ver recorrido de prueba</button></div></article>`;
+ }).join(''):'<p>No hay solicitudes residenciales en este navegador. Genera una solicitud de cobertura de prueba.</p>';
+}
+function bindJourney(){
+ $('#journey-lookup').addEventListener('submit',event=>{
+  event.preventDefault();
+  const codeValue=clean($('#journey-code').value,16).toUpperCase(),alias=clean($('#journey-alias').value,32).toLocaleLowerCase();
+  const found=[...state.bookings,...state.requests].find(x=>x.code===codeValue&&x.alias.toLocaleLowerCase()===alias);
+  selectedJourney=found?.code||null;
+  $('#journey-message').textContent=found?'Registro localizado en este navegador.':'No se encontró una coincidencia en este navegador.';
+  renderJourney();
+ });
+ $('#journey-clear').addEventListener('click',()=>{selectedJourney=null;$('#journey-lookup').reset();$('#journey-message').textContent='Consulta cerrada.';renderJourney();});
+ $('#journey-content').addEventListener('click',event=>{
+  const button=event.target.closest('[data-journey-action]'),r=journeyRecord();if(!button||!r)return;
+  const action=button.dataset.journeyAction;
+  if(state.bookings.includes(r)){
+   if(action==='checkin'&&r.status==='Activo'){r.status='En sesión';r.checkinAt=new Date().toISOString();}
+   else if(action==='finish'&&r.status==='En sesión'){r.status='Completado';r.finishedAt=new Date().toISOString();}else return;
+  }else if(residential(r)&&journeyStage(r)==='propuesta'&&['accept','reject'].includes(action)){r.stage=action==='accept'?'aceptada':'rechazada';r.decisionAt=new Date().toISOString();}else return;
+  save();renderJourney();renderPanel();renderSlots();$('#journey-message').textContent='Estado de demostración actualizado.';
+ });
+ $('#journey-content').addEventListener('submit',event=>{
+  const r=journeyRecord();if(!r)return;event.preventDefault();const form=event.target,data=new FormData(form);
+  if(form.id==='journey-feedback'&&state.bookings.includes(r)&&r.status==='Completado'&&!r.feedback){
+   const outcome=data.get('outcome'),rating=Number(data.get('rating')),again=data.get('again');
+   if(!['Sí','Parcialmente','No'].includes(outcome)||![1,2,3,4,5].includes(rating)||!['Sí','No','Depende'].includes(again))return;
+   r.feedback={outcome,rating,again,created:new Date().toISOString(),origin:'ensayo'};
+  }else if(form.id==='journey-support'&&!state.bookings.includes(r)&&journeyStage(r)==='activada'&&!r.support){
+   const category=data.get('category');if(!['Conexión intermitente','Baja velocidad','Consulta del servicio'].includes(category))return;
+   r.support={category,created:new Date().toISOString(),origin:'ensayo'};
+  }else return;
+  save();renderJourney();renderPanel();$('#journey-message').textContent='Registro de prueba guardado.';
+ });
+ $('#journey-admin').addEventListener('click',event=>{
+  const button=event.target.closest('[data-admin-stage]');if(!button)return;
+  const r=state.requests.find(x=>x.code===button.dataset.adminCode);if(!r||!residential(r))return;
+  const allowed={recibida:['evaluacion'],evaluacion:['visita','no_viable'],visita:['propuesta','no_viable'],aceptada:['instalacion'],instalacion:['activada']};
+  if(!(allowed[journeyStage(r)]||[]).includes(button.dataset.adminStage))return;
+  r.stage=button.dataset.adminStage;r.updatedAt=new Date().toISOString();save();renderPanel();
+ });
+}
+  bindJourney();
   $('#storage-warning').hidden=persistent;
   renderSlots();renderPanel();show(new URLSearchParams(location.search).get('vista')||'inicio',false);
   if(location.hash&&(!new URLSearchParams(location.search).get('vista')||new URLSearchParams(location.search).get('vista')==='inicio'))goToSection(location.hash.slice(1));
